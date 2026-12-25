@@ -1,0 +1,342 @@
+services:
+  # ==========================================
+  # Stateful Infrastructure (always starts)
+  # ==========================================
+  pgvector:
+    image: pgvector/pgvector:pg16
+    container_name: lovable-pgvector
+    ports:
+      - "5432:5432"
+    environment:
+      PGDATA: /var/lib/postgresql/data/pgdata
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      ACCOUNT_DB_PASSWORD: ${ACCOUNT_DB_PASSWORD}
+      WORKSPACE_DB_PASSWORD: ${WORKSPACE_DB_PASSWORD}
+      INTELLIGENCE_DB_PASSWORD: ${INTELLIGENCE_DB_PASSWORD}
+    volumes:
+      - pgvector_data:/var/lib/postgresql/data
+      - ./docker/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - lovable-net
+
+  kafka:
+    image: confluentinc/confluent-local:7.5.0
+    container_name: lovable-kafka
+    ports:
+      - "29092:29092"
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: "broker,controller"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka:29093"
+      KAFKA_LISTENERS: "PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:29093,PLAINTEXT_HOST://0.0.0.0:29092"
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092"
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      KAFKA_INTER_BROKER_LISTENER_NAME: "PLAINTEXT"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      CLUSTER_ID: "6PMpHYL9QkeyXRj9Nrp4KA"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+    networks:
+      - lovable-net
+
+  minio:
+    image: pgsty/silo:latest
+    container_name: lovable-minio
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"
+      - "19001:9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    volumes:
+      - minio_data:/data
+    networks:
+      - lovable-net
+
+  minio-init:
+    image: pgsty/mc:latest
+    container_name: lovable-minio-init
+    depends_on:
+      - minio
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    entrypoint: >
+      /bin/sh -c "
+      MC_BIN=$$(command -v mcli || command -v mc);
+      until $$MC_BIN alias set myminio http://minio:9000 $$MINIO_ROOT_USER $$MINIO_ROOT_PASSWORD; do
+        echo 'Waiting for MinIO...';
+        sleep 2;
+      done;
+      $$MC_BIN mb --ignore-existing myminio/projects;
+      $$MC_BIN mb --ignore-existing myminio/starter-projects;
+      echo 'MinIO buckets initialized.';
+      "
+    networks:
+      - lovable-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: lovable-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - lovable-net
+
+  # ==========================================
+  # Application Services (--profile apps)
+  # ==========================================
+  discovery-service:
+    build:
+      context: .
+      dockerfile: docker/service.Dockerfile
+      args:
+        SERVICE_NAME: discovery-service
+    image: lovable-discovery-service:latest
+    container_name: lovable-discovery-service
+    profiles: ["apps"]
+    ports:
+      - "8761:8761"
+    restart: unless-stopped
+    networks:
+      - lovable-net
+
+  config-service:
+    build:
+      context: .
+      dockerfile: docker/service.Dockerfile
+      args:
+        SERVICE_NAME: config-service
+    image: lovable-config-service:latest
+    container_name: lovable-config-service
+    profiles: ["apps"]
+    depends_on:
+      - discovery-service
+    ports:
+      - "8888:8888"
+    environment:
+      GIT_USERNAME: ${GIT_USERNAME:-}
+      GIT_PASSWORD: ${GIT_PASSWORD:-}
+      CONFIG_GIT_BRANCH: ${CONFIG_GIT_BRANCH:-main}
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-service:8761/eureka/
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
+      SPRING_APPLICATION_JSON: '{"eureka":{"client":{"service-url":{"defaultZone":"http://discovery-service:8761/eureka/"}}}}'
+    restart: on-failure:10
+    networks:
+      - lovable-net
+
+  account-service:
+    build:
+      context: .
+      dockerfile: docker/service.Dockerfile
+      args:
+        SERVICE_NAME: account-service
+    image: lovable-account-service:latest
+    container_name: lovable-account-service
+    profiles: ["apps"]
+    depends_on:
+      pgvector:
+        condition: service_healthy
+      discovery-service:
+        condition: service_started
+      config-service:
+        condition: service_started
+    ports:
+      - "9050:9050"
+    environment:
+      SERVER_PORT: "9050"
+      SERVER_SERVLET_CONTEXT_PATH: /account
+      CONFIG_SERVER_URL: http://config-service:8888
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-service:8761/eureka/
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
+      SPRING_APPLICATION_JSON: '{"eureka":{"client":{"service-url":{"defaultZone":"http://discovery-service:8761/eureka/"}}}}'
+      SPRING_DATASOURCE_URL: jdbc:postgresql://pgvector:5432/account_db
+      SPRING_DATASOURCE_USERNAME: account_user
+      SPRING_DATASOURCE_PASSWORD: ${ACCOUNT_DB_PASSWORD}
+      DB_PASSWORD: ${ACCOUNT_DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_SECRET_KEY: ${JWT_SECRET}
+      STRIPE_API_KEY: ${STRIPE_API_KEY:-}
+      STRIPE_API_SECRET: ${STRIPE_API_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      FRONTEND_URL: ${APP_FRONTEND_URL:-http://localhost:5173}
+      APP_FRONTEND_URL: ${APP_FRONTEND_URL:-http://localhost:5173}
+    restart: on-failure:10
+    networks:
+      - lovable-net
+
+  workspace-service:
+    build:
+      context: .
+      dockerfile: docker/service.Dockerfile
+      args:
+        SERVICE_NAME: workspace-service
+    image: lovable-workspace-service:latest
+    container_name: lovable-workspace-service
+    profiles: ["apps"]
+    depends_on:
+      pgvector:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+      discovery-service:
+        condition: service_started
+      config-service:
+        condition: service_started
+    ports:
+      - "9020:9020"
+    environment:
+      SERVER_PORT: "9020"
+      SERVER_SERVLET_CONTEXT_PATH: /workspace
+      CONFIG_SERVER_URL: http://config-service:8888
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-service:8761/eureka/
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
+      SPRING_APPLICATION_JSON: '{"eureka":{"client":{"service-url":{"defaultZone":"http://discovery-service:8761/eureka/"}}}}'
+      SPRING_DATASOURCE_URL: jdbc:postgresql://pgvector:5432/workspace_db
+      SPRING_DATASOURCE_USERNAME: workspace_user
+      SPRING_DATASOURCE_PASSWORD: ${WORKSPACE_DB_PASSWORD}
+      DB_PASSWORD: ${WORKSPACE_DB_PASSWORD}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: "6379"
+      MINIO_URL: http://minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      MINIO_PROJECT_BUCKET: projects
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_SECRET_KEY: ${JWT_SECRET}
+      ACCOUNT_SERVICE_URI: http://account-service:9050
+    restart: on-failure:10
+    networks:
+      - lovable-net
+
+  intelligence-service:
+    build:
+      context: .
+      dockerfile: docker/service.Dockerfile
+      args:
+        SERVICE_NAME: intelligence-service
+    image: lovable-intelligence-service:latest
+    container_name: lovable-intelligence-service
+    profiles: ["apps"]
+    depends_on:
+      pgvector:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      discovery-service:
+        condition: service_started
+      config-service:
+        condition: service_started
+    ports:
+      - "9030:9030"
+    environment:
+      SERVER_PORT: "9030"
+      SERVER_SERVLET_CONTEXT_PATH: /intelligence
+      CONFIG_SERVER_URL: http://config-service:8888
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-service:8761/eureka/
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
+      SPRING_APPLICATION_JSON: '{"eureka":{"client":{"service-url":{"defaultZone":"http://discovery-service:8761/eureka/"}}}}'
+      SPRING_DATASOURCE_URL: jdbc:postgresql://pgvector:5432/intelligence_db
+      SPRING_DATASOURCE_USERNAME: intelligence_user
+      SPRING_DATASOURCE_PASSWORD: ${INTELLIGENCE_DB_PASSWORD}
+      DB_PASSWORD: ${INTELLIGENCE_DB_PASSWORD}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      AI_API_KEY: ${AI_API_KEY:-}
+      GEMINI_API_KEY: ${AI_API_KEY:-}
+      SPRING_AI_MODEL_CHAT: google-genai
+      SPRING_AI_GOOGLE_GENAI_API_KEY: ${AI_API_KEY:-}
+      SPRING_AI_GOOGLE_GENAI_CHAT_OPTIONS_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_SECRET_KEY: ${JWT_SECRET}
+      ACCOUNT_SERVICE_URI: http://account-service:9050
+      WORKSPACE_SERVICE_URI: http://workspace-service:9020
+    restart: on-failure:10
+    networks:
+      - lovable-net
+
+  api-gateway:
+    build:
+      context: .
+      dockerfile: docker/service.Dockerfile
+      args:
+        SERVICE_NAME: api-gateway
+    image: lovable-api-gateway:latest
+    container_name: lovable-api-gateway
+    profiles: ["apps"]
+    depends_on:
+      discovery-service:
+        condition: service_started
+      config-service:
+        condition: service_started
+    ports:
+      - "8080:8080"
+    environment:
+      SERVER_PORT: "8080"
+      CONFIG_SERVER_URL: http://config-service:8888
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-service:8761/eureka/
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
+      SPRING_APPLICATION_JSON: '{"eureka":{"client":{"service-url":{"defaultZone":"http://discovery-service:8761/eureka/"}}}}'
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_SECRETKEY: ${JWT_SECRET}
+    restart: on-failure:10
+    networks:
+      - lovable-net
+
+  lovable-me-proxy:
+    build:
+      context: ./k8s/proxy
+    image: lovable-me-proxy:latest
+    container_name: lovable-proxy
+    profiles: ["apps"]
+    depends_on:
+      redis:
+        condition: service_healthy
+    ports:
+      - "8090:80"
+    environment:
+      REDIS_URL: redis://redis:6379
+      PORT: "80"
+    restart: unless-stopped
+    networks:
+      - lovable-net
+
+volumes:
+  pgvector_data:
+  kafka_data:
+  minio_data:
+  redis_data:
+
+networks:
+  lovable-net:
+    driver: bridge
