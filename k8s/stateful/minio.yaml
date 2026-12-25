@@ -18,7 +18,7 @@ spec:
     spec:
       containers:
         - name: minio
-          image: minio/minio:latest
+          image: pgsty/silo:latest
           args: [server, /data, --console-address, ":9001"]
           ports:
             - containerPort: 9000
@@ -66,3 +66,43 @@ spec:
       port: 9000
     - name: console
       port: 9001
+
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: minio-init
+  namespace: lovable-core
+spec:
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        app: minio-init
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: minio-init
+          image: pgsty/mc:latest
+          env:
+            - name: MINIO_ROOT_USER
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: MINIO_ROOT_USER
+            - name: MINIO_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: MINIO_ROOT_PASSWORD
+          command:
+            - /bin/sh
+            - -c
+            - |
+              until mc alias set myminio http://minio.lovable-core.svc.cluster.local:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"; do
+                echo "Waiting for MinIO..."
+                sleep 2
+              done
+              mc mb --ignore-existing myminio/projects
+              mc mb --ignore-existing myminio/starter-projects
+              echo "MinIO buckets initialized."

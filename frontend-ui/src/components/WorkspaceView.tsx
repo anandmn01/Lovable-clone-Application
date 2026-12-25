@@ -41,6 +41,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 }) => {
   const [messages, setMessages] = useState<ChatResponse[]>([]);
   const [files, setFiles] = useState<FileNode[]>([]);
+  const [treeLoaded, setTreeLoaded] = useState(false);
   const [fileContents, setFileContents] = useState<Record<string, string>>({});
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [loadingFile, setLoadingFile] = useState(false);
@@ -94,6 +95,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     ]);
     setMessages(history);
     setFiles(tree.files);
+    setTreeLoaded(true);
 
     if (tree.files.length > 0) {
       const preferred =
@@ -119,6 +121,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   };
 
   useEffect(() => {
+    setTreeLoaded(false);
     void refreshWorkspaceState(false);
   }, [project.id]);
 
@@ -194,13 +197,22 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   };
 
   useEffect(() => {
-    if (initialPrompt && !initialTriggeredRef.current) {
-      initialTriggeredRef.current = true;
-      void sendPrompt(
-        `The project is brand new and empty. Do not call read_files; directly output <message phase="planning">, complete <file path="..."> tags including package.json, index.html, src/main.tsx, and src/App.tsx for: ${initialPrompt}, and <message phase="completed">.`,
-      );
+    if (!treeLoaded || !initialPrompt || initialTriggeredRef.current) {
+      return;
     }
-  }, [initialPrompt]);
+    initialTriggeredRef.current = true;
+
+    if (files.length === 0) {
+      void sendPrompt(
+        `The project is brand new and empty. Do not call read_files; directly output <message phase="planning">, complete <file path="..."> tags including package.json (with vite ^6.0.11, @tailwindcss/vite ^4.0.0, tailwindcss ^4.0.0, daisyui ^5.0.0), vite.config.ts (with react(), tailwindcss(), and server: { allowedHosts: true }), index.html, src/index.css, src/main.tsx, and src/App.tsx for: ${initialPrompt}, and <message phase="completed">.`,
+      );
+      return;
+    }
+
+    void sendPrompt(
+      `A Vite 6 + React 18 + TypeScript + Tailwind CSS 4 (@tailwindcss/vite) + daisyUI v5 starter template already exists in FILE_TREE (including vite.config.ts with allowedHosts: true). Read package.json if needed (keep @tailwindcss/vite, daisyui, and vite.config.ts intact), then build: ${initialPrompt}`,
+    );
+  }, [treeLoaded, initialPrompt, files.length]);
 
   const handleStopStream = () => {
     abortRef.current?.abort();

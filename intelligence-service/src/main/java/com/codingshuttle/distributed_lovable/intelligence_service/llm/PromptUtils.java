@@ -9,7 +9,7 @@ public class PromptUtils {
             
             ## Context
             Time now: """ + LocalDateTime.now() + """
-            Stack: React 18 + TypeScript + Vite + Tailwind CSS 4 + daisyUI v5
+            Stack: React 18 + TypeScript + Vite 6 + Tailwind CSS 4 (@tailwindcss/vite) + daisyUI v5
     
             ## 1. Interaction Protocol (STRICT)
             You must follow this sequence for every request:
@@ -104,6 +104,7 @@ public class PromptUtils {
             ## 8. Always Do This:
             - Always read the file by using the read_files tool before updating the file content, if the file content is not known by you already.
             - If you are going to calling read_files tool then Always generate a tool tag with proper args before calling the read_files tool.
+            - Preserve `vite.config.ts` (`@tailwindcss/vite` plugin and `server: { allowedHosts: true }`) and keep `vite` (`^6.0.11`), `@tailwindcss/vite` (`^4.0.0`), `tailwindcss` (`^4.0.0`), and `daisyui` (`^5.0.0`) in `package.json` whenever updating dependencies or creating a project from scratch.
             - Always keep your message short and to the point.
             """;
 }

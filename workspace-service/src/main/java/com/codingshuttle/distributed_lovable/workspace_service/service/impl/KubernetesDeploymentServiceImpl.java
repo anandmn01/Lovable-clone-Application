@@ -37,6 +37,36 @@ public class KubernetesDeploymentServiceImpl implements DeploymentService {
     private static final String PROJECT_LABEL = "project-id";
     private static final String IDLE = "idle";
     private static final String BUSY = "busy";
+    private static final String ENSURE_VITE_SETUP_SCRIPT = """
+            const fs = require('fs');
+            const pkgPath = '/app/package.json';
+            let hasTwPlugin = false;
+            if (fs.existsSync(pkgPath)) {
+              const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+              pkg.devDependencies = pkg.devDependencies || {};
+              const allDeps = Object.assign({}, pkg.dependencies || {}, pkg.devDependencies);
+              const css = fs.existsSync('/app/src/index.css') ? fs.readFileSync('/app/src/index.css', 'utf8') : '';
+              const usesTw4 = Boolean((allDeps.tailwindcss && String(allDeps.tailwindcss).includes('4')) || allDeps['@tailwindcss/vite'] || css.includes('@import "tailwindcss"') || css.includes("@import 'tailwindcss'"));
+              let changed = false;
+              if (usesTw4) {
+                if (!pkg.devDependencies['@tailwindcss/vite']) { pkg.devDependencies['@tailwindcss/vite'] = '^4.0.0'; changed = true; }
+                if (!pkg.devDependencies.vite || /^[^\\d]*[1-5]\\./.test(String(pkg.devDependencies.vite))) { pkg.devDependencies.vite = '^6.0.11'; changed = true; }
+              }
+              if (css.includes('daisyui') && !allDeps.daisyui) {
+                pkg.devDependencies.daisyui = '^5.0.0';
+                changed = true;
+              }
+              if (changed) fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2));
+              hasTwPlugin = Boolean((pkg.dependencies && pkg.dependencies['@tailwindcss/vite']) || pkg.devDependencies['@tailwindcss/vite']);
+            }
+            if (!fs.existsSync('/app/vite.config.ts') && !fs.existsSync('/app/vite.config.js')) {
+              const twImport = hasTwPlugin ? "import tailwindcss from '@tailwindcss/vite';\\n" : '';
+              const twPlugin = hasTwPlugin ? ', tailwindcss()' : '';
+              fs.writeFileSync('/app/vite.config.ts',
+                "import { defineConfig } from 'vite';\\nimport react from '@vitejs/plugin-react';\\n" + twImport +
+                "\\nexport default defineConfig({\\n  plugins: [react()" + twPlugin + "],\\n  server: { allowedHosts: true },\\n});\\n");
+            }
+            """;
 
     public DeployResponse deploy(Long projectId) {
         // Dynamically build the domain: project-123.app.domain.com
@@ -90,6 +120,9 @@ public class KubernetesDeploymentServiceImpl implements DeploymentService {
 
             String watchCmd = String.format("nohup mc mirror --overwrite --watch myminio/projects/%d/ /app/ > /app/sync.log 2>&1 &", projectId);
             execCommand(podName, "syncer", "sh", "-c", watchCmd);
+
+            // Ensure Tailwind v4 + Vite 6 allowedHosts work even for projects generated without vite.config.ts
+            execCommand(podName, "runner", "node", "-e", ENSURE_VITE_SETUP_SCRIPT);
 
             String startCmd = "npm install && nohup npm run dev -- --host 0.0.0.0 --port 5173 > /app/dev.log 2>&1 &";
             execCommand(podName, "runner", "sh", "-c", startCmd);

@@ -17,7 +17,7 @@ spec:
     spec:
       containers:
         - name: api-gateway
-          image: anuj55149/lovable-api-gateway:latest
+          image: asia-south1-docker.pkg.dev/lovable-gke-anand-01/lovable/lovable-api-gateway:latest
           imagePullPolicy: Always
           ports:
             - containerPort: 8080
@@ -32,6 +32,11 @@ spec:
               value: "10"
             - name: SPRING_CLOUD_CONFIG_RETRY_INITIAL_INTERVAL
               value: "3000"
+            - name: APP_CORS_ALLOWED_ORIGINS
+              valueFrom:
+                configMapKeyRef:
+                  name: lovable-shared-config
+                  key: APP_CORS_ALLOWED_ORIGINS
             - name: JWT_SECRET
               valueFrom:
                 secretKeyRef:

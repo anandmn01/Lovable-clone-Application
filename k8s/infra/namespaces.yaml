@@ -22,7 +22,9 @@ metadata:
   name: lovable-shared-config
   namespace: lovable-core
 data:
-  PREVIEW_DOMAIN: "previews.codingshuttle.in"
+  PREVIEW_DOMAIN: "previews.anand-kumar.in"
   PREVIEW_NAMESPACE: "lovable-previews"
   PROXY_PORT: "80"
-  APP_FRONTEND_URL: "http://codingshuttle.in"
+  APP_FRONTEND_URL: "http://anand-kumar.in"
+  APP_CORS_ALLOWED_ORIGINS: "http://anand-kumar.in,http://www.anand-kumar.in,http://localhost:5173"
+  GEMINI_MODEL: "gemini-3.5-flash-lite"

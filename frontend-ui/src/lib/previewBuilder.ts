@@ -127,9 +127,10 @@ ${importMapJson}
           code = code.replace(/import\\s+['"][^'"]+\\.(?:css|scss)['"]\\s*;?/g, '');
 
           const isJsx = path.endsWith('.tsx') || path.endsWith('.jsx');
+          const tsPreset = ['typescript', { onlyRemoveTypeImports: false }];
           const presets = isJsx
-            ? [['react', { runtime: 'automatic' }], 'typescript']
-            : ['typescript'];
+            ? [['react', { runtime: 'automatic' }], tsPreset]
+            : [tsPreset];
 
           let transformed;
           try {

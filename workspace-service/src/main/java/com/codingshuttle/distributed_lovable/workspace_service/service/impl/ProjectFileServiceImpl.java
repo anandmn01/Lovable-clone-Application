@@ -105,7 +105,7 @@ public class ProjectFileServiceImpl implements ProjectFileService {
 
     }
 
-    private String determineContentType(String path) {
+    static String determineContentType(String path) {
         String type = URLConnection.guessContentTypeFromName(path);
         if (type != null) return type;
         if (path.endsWith(".jsx") || path.endsWith(".ts") || path.endsWith(".tsx")) return "text/javascript";

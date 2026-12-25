@@ -17,7 +17,7 @@ spec:
     spec:
       containers:
         - name: lovable-me-proxy
-          image: anuj55149/lovable-me-proxy:latest
+          image: asia-south1-docker.pkg.dev/lovable-gke-anand-01/lovable/lovable-me-proxy:latest
           imagePullPolicy: Always
           ports:
             - containerPort: 80

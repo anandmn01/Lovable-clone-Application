@@ -6,11 +6,12 @@ metadata:
   annotations:
     nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
 spec:
   ingressClassName: "nginx"
   rules:
   # 1. Main Website Route (The Frontend!)
-  - host: "codingshuttle.in"
+  - host: "anand-kumar.in"
     http:
       paths:
       - path: /
@@ -21,7 +22,7 @@ spec:
             port:
               number: 80
               
-  - host: "www.codingshuttle.in"
+  - host: "www.anand-kumar.in"
     http:
       paths:
       - path: /
@@ -33,7 +34,7 @@ spec:
               number: 80
 
   # 2. Previews Route
-  - host: "*.previews.codingshuttle.in"
+  - host: "*.previews.anand-kumar.in"
     http:
       paths:
       - path: /
@@ -45,7 +46,7 @@ spec:
               number: 80
   
   # 3. API Gateway Route
-  - host: "api.codingshuttle.in"
+  - host: "api.anand-kumar.in"
     http:
       paths:
       - path: /
