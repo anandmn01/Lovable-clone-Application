@@ -125,6 +125,16 @@ public class AiGenerationServiceImpl implements AiGenerationService {
                     }
                     return new StreamResponse("");
                 })
+                .onErrorResume(error -> {
+                    // Avoid triggering Tomcat's /error dispatch after SSE chunks have already committed the response
+                    if (fullResponseBuffer.length() > 0) {
+                        String safeError = error.getMessage() != null
+                                ? error.getMessage().replace("<", "(").replace(">", ")")
+                                : error.getClass().getSimpleName();
+                        return Flux.just(new StreamResponse("\n<message phase=\"error\">Stream interrupted: " + safeError + "</message>"));
+                    }
+                    return Flux.error(error);
+                })
                 // Propagate JWT auth to Reactor threads for FileTreeContextAdvisor while keeping it out of logged advisorParams
                 .contextWrite(ctx -> callerAuth != null ? ctx.put(CallerAuthContext.CONTEXT_KEY, callerAuth) : ctx)
                 .subscribeOn(Schedulers.boundedElastic());
