@@ -4,55 +4,76 @@ metadata:
   name: lovable-main-ingress
   namespace: lovable-core
   annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
     nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
     nginx.ingress.kubernetes.io/proxy-buffering: "off"
 spec:
   ingressClassName: "nginx"
+  tls:
+    - hosts:
+        - "anand-kumar.in"
+        - "www.anand-kumar.in"
+        - "api.anand-kumar.in"
+      secretName: lovable-main-tls
   rules:
-  # 1. Main Website Route (The Frontend!)
-  - host: "anand-kumar.in"
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: lovable-frontend
-            port:
-              number: 80
-              
-  - host: "www.anand-kumar.in"
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: lovable-frontend
-            port:
-              number: 80
+    # 1. Main Website Route (The Frontend)
+    - host: "anand-kumar.in"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: lovable-frontend
+                port:
+                  number: 80
 
-  # 2. Previews Route
-  - host: "*.previews.anand-kumar.in"
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: lovable-me-proxy
-            port:
-              number: 80
-  
-  # 3. API Gateway Route
-  - host: "api.anand-kumar.in"
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: api-gateway
-            port:
-              number: 80
+    - host: "www.anand-kumar.in"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: lovable-frontend
+                port:
+                  number: 80
+
+    # 2. API Gateway Route
+    - host: "api.anand-kumar.in"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: api-gateway
+                port:
+                  number: 80
+
+---
+# Separate HTTP Ingress for wildcard *.previews (Let's Encrypt HTTP-01 does not support wildcards)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: lovable-previews-ingress
+  namespace: lovable-core
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+spec:
+  ingressClassName: "nginx"
+  rules:
+    - host: "*.previews.anand-kumar.in"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: lovable-me-proxy
+                port:
+                  number: 80
